@@ -1,0 +1,18 @@
+{
+  "name": "life-os-monorepo",
+  "version": "1.0.0",
+  "private": true,
+  "description": "All-in-One Life OS & Daily Planner — MERN Stack Monorepo",
+  "scripts": {
+    "dev": "concurrently -n \"SERVER,CLIENT\" -c \"green,cyan\" \"npm --prefix server run dev\" \"npm --prefix client run dev\"",
+    "server": "npm --prefix server run dev",
+    "client": "npm --prefix client run dev",
+    "reset:data": "npm --prefix server run reset",
+    "cleanup:unused": "npm --prefix server run cleanup:unused",
+    "build": "npm --prefix client run build",
+    "install:all": "npm install && npm --prefix server install && npm --prefix client install"
+  },
+  "devDependencies": {
+    "concurrently": "^9.1.2"
+  }
+}
