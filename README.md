@@ -10,6 +10,8 @@ A calm, warm-paper **All-in-One Life OS & Daily Planner** inspired by tactile an
 
 Each person can create an account and sign in. JWT-protected APIs keep planner data isolated per account, and the profile menu supports editing account details.
 
+**Live app:** [life-tracker-web-ten.vercel.app](https://life-tracker-web-ten.vercel.app/)
+
 ---
 
 ## Key Features
