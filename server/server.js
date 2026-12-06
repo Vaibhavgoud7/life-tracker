@@ -54,6 +54,26 @@ app.get('/api/health', (req, res) => {
   });
 });
 
+let initializationPromise;
+
+const initialize = async () => {
+  if (!process.env.JWT_SECRET || Buffer.byteLength(process.env.JWT_SECRET, 'utf8') < 32) {
+    throw new Error('Set JWT_SECRET to a random value of at least 32 bytes.');
+  }
+  const connected = await connectDB();
+  if (connected) await migrateUserIndexes();
+};
+
+const initializeOnce = () => {
+  if (!initializationPromise) initializationPromise = initialize();
+  return initializationPromise;
+};
+
+app.use('/api', (req, res, next) => {
+  if (req.path === '/health') return next();
+  initializeOnce().then(() => next()).catch(next);
+});
+
 // Require live MongoDB connection for persistence routes
 app.use('/api', (req, res, next) => {
   if (req.path === '/health') return next();
@@ -87,17 +107,17 @@ app.use((err, req, res, next) => {
 });
 
 const startServer = async () => {
-  if (!process.env.JWT_SECRET || Buffer.byteLength(process.env.JWT_SECRET, 'utf8') < 32) {
-    throw new Error('Set JWT_SECRET in server/.env to a random value of at least 32 bytes.');
-  }
-  const connected = await connectDB();
-  if (connected) await migrateUserIndexes();
+  await initializeOnce();
   app.listen(PORT, () => {
     console.log(`[API] Life OS server listening on http://localhost:${PORT}`);
   });
 };
 
-startServer().catch((error) => {
-  console.error(`[API] Startup failed: ${error.message}`);
-  process.exitCode = 1;
-});
+export default app;
+
+if (!process.env.VERCEL) {
+  startServer().catch((error) => {
+    console.error(`[API] Startup failed: ${error.message}`);
+    process.exitCode = 1;
+  });
+}
