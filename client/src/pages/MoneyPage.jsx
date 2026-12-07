@@ -860,6 +860,9 @@ export default function MoneyPage() {
             </div>
           </div>
 
+          <p className="mb-2 text-[11px] text-[#71717A] dark:text-[#A1A1AA]">
+            Only bills marked paid count toward spending.
+          </p>
           <div className="divide-y divide-[#E5E0D8] dark:divide-[#2A2A2A]">
             {bills.map((bill) => (
               <div

@@ -25,7 +25,7 @@ Each person can create an account and sign in. JWT-protected APIs keep planner d
    - 7-column Monday-first monthly view with inline event pills, modal add/edit/delete, jump-to-Today shortcut, and a **This month's highlights** milestone bar.
 3. **Money (Personal Finance & Bill Tracker)**
    - Indian rupee totals, a **Month / Week** toggle, hero balance card (`Left this month`), income breakdown, and a segmented cash-flow bar.
-   - Quick spending logger, recurring bills checklist, customizable monthly category budgets, and a downloadable PDF expenditure report for the selected month.
+   - Quick spending logger, recurring bills checklist (bills count as spending only when marked paid), customizable monthly category budgets, and a downloadable PDF expenditure report for the selected month.
 4. **Notebook (Rich-Text & Lined Journal)**
    - Page sidebar with preview snippets and a **ruled/lined paper** rich-text editor (`H1`, `H2`, `B`, `I`, `U`, bullet lists, checklists, undo/redo) with debounced MongoDB auto-save.
 5. **Rules**

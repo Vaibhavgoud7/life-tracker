@@ -38,18 +38,19 @@ export const getFinanceSummary = async (req, res, next) => {
     const expenseTransactions = filteredTransactions.filter((t) => t.type === 'expense');
     const spendingTotal = expenseTransactions.reduce((acc, t) => acc + t.amount, 0);
 
-    const billsTotal = bills.reduce((acc, b) => acc + b.amount, 0);
     const billsPaidTotal = bills
       .filter((b) => b.isPaid)
       .reduce((acc, b) => acc + b.amount, 0);
 
-    const effectiveBills = week
-      ? bills
-          .filter((b) => Math.min(4, Math.ceil(b.dueDay / 7)) === week)
-          .reduce((acc, b) => acc + b.amount, 0)
-      : billsTotal;
+    const relevantBills = week
+      ? bills.filter((b) => Math.min(4, Math.ceil(b.dueDay / 7)) === week)
+      : bills;
+    const effectiveBills = relevantBills.reduce((acc, b) => acc + b.amount, 0);
+    const paidBillsInPeriod = relevantBills
+      .filter((b) => b.isPaid)
+      .reduce((acc, b) => acc + b.amount, 0);
 
-    const totalSpent = effectiveBills + spendingTotal;
+    const totalSpent = paidBillsInPeriod + spendingTotal;
     const remainingBalance = (week ? totalIncome / 4 : totalIncome) - totalSpent;
 
     // Category breakdown combining expenses + bills
@@ -57,10 +58,7 @@ export const getFinanceSummary = async (req, res, next) => {
     for (const tx of expenseTransactions) {
       categoryTotals[tx.category] = (categoryTotals[tx.category] || 0) + tx.amount;
     }
-    const relevantBills = week
-      ? bills.filter((b) => Math.min(4, Math.ceil(b.dueDay / 7)) === week)
-      : bills;
-    for (const bill of relevantBills) {
+    for (const bill of relevantBills.filter((b) => b.isPaid)) {
       categoryTotals[bill.category] = (categoryTotals[bill.category] || 0) + bill.amount;
     }
 
