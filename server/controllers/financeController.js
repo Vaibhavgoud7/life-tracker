@@ -108,6 +108,18 @@ export const getFinanceSummary = async (req, res, next) => {
   }
 };
 
+export const getTransactions = async (req, res, next) => {
+  try {
+    const transactions = await Transaction.find({ userId: req.user._id }).sort({
+      date: -1,
+      createdAt: -1,
+    });
+    res.json(transactions);
+  } catch (err) {
+    next(err);
+  }
+};
+
 export const createTransaction = async (req, res, next) => {
   try {
     const { title, amount, category = 'Other', date, type = 'expense', incomeSlot = null } = req.body;
@@ -125,6 +137,39 @@ export const createTransaction = async (req, res, next) => {
       incomeSlot: type === 'income' ? incomeSlot || 'Income 1' : null,
     });
     res.status(201).json(tx);
+  } catch (err) {
+    next(err);
+  }
+};
+
+export const updateTransaction = async (req, res, next) => {
+  try {
+    const tx = await Transaction.findOne({ _id: req.params.id, userId: req.user._id });
+    if (!tx) return res.status(404).json({ message: 'Transaction not found' });
+
+    const { title, amount, category, date, incomeSlot } = req.body;
+    if (amount !== undefined) {
+      const parsedAmount = Number(amount);
+      if (!Number.isFinite(parsedAmount) || parsedAmount <= 0) {
+        return res.status(400).json({ message: 'Amount must be greater than 0' });
+      }
+      tx.amount = parsedAmount;
+    }
+    if (title !== undefined) {
+      if (typeof title !== 'string' || !title.trim()) {
+        return res.status(400).json({ message: 'Transaction title is required' });
+      }
+      tx.title = title.trim();
+    }
+    if (date !== undefined) tx.date = date;
+    if (tx.type === 'expense' && category !== undefined) tx.category = category;
+    if (tx.type === 'income') {
+      tx.category = 'Income';
+      if (incomeSlot !== undefined) tx.incomeSlot = incomeSlot;
+    }
+
+    await tx.save();
+    res.json(tx);
   } catch (err) {
     next(err);
   }
@@ -155,6 +200,41 @@ export const createBill = async (req, res, next) => {
       isPaid: false,
     });
     res.status(201).json(bill);
+  } catch (err) {
+    next(err);
+  }
+};
+
+export const updateBill = async (req, res, next) => {
+  try {
+    const bill = await Bill.findOne({ _id: req.params.id, userId: req.user._id });
+    if (!bill) return res.status(404).json({ message: 'Bill not found' });
+
+    const { title, amount, category, dueDay } = req.body;
+    if (title !== undefined) {
+      if (typeof title !== 'string' || !title.trim()) {
+        return res.status(400).json({ message: 'Bill title is required' });
+      }
+      bill.title = title.trim();
+    }
+    if (amount !== undefined) {
+      const parsedAmount = Number(amount);
+      if (!Number.isFinite(parsedAmount) || parsedAmount <= 0) {
+        return res.status(400).json({ message: 'Amount must be greater than 0' });
+      }
+      bill.amount = parsedAmount;
+    }
+    if (category !== undefined) bill.category = category;
+    if (dueDay !== undefined) {
+      const parsedDueDay = Number(dueDay);
+      if (!Number.isInteger(parsedDueDay) || parsedDueDay < 1 || parsedDueDay > 31) {
+        return res.status(400).json({ message: 'Due day must be between 1 and 31' });
+      }
+      bill.dueDay = parsedDueDay;
+    }
+
+    await bill.save();
+    res.json(bill);
   } catch (err) {
     next(err);
   }

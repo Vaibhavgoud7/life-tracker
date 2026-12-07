@@ -1,5 +1,13 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { ChevronLeft, ChevronRight, FileDown, Plus, Settings2, Trash2 } from 'lucide-react';
+import {
+  ChevronLeft,
+  ChevronRight,
+  FileDown,
+  Pencil,
+  Plus,
+  Settings2,
+  Trash2,
+} from 'lucide-react';
 import Card from '../components/ui/Card';
 import CircleCheckbox from '../components/ui/CircleCheckbox';
 import Modal from '../components/ui/Modal';
@@ -103,6 +111,13 @@ export default function MoneyPage() {
   const [budgetStorageError, setBudgetStorageError] = useState('');
   const [reportLoading, setReportLoading] = useState(false);
   const [reportError, setReportError] = useState('');
+  const [financeError, setFinanceError] = useState('');
+  const [allTransactionsOpen, setAllTransactionsOpen] = useState(false);
+  const [allTransactions, setAllTransactions] = useState([]);
+  const [allTransactionsLoading, setAllTransactionsLoading] = useState(false);
+  const [transactionModalOpen, setTransactionModalOpen] = useState(false);
+  const [editingTransaction, setEditingTransaction] = useState(null);
+  const [editingBillId, setEditingBillId] = useState(null);
 
   // Quick spending form
   const [amount, setAmount] = useState('');
@@ -118,6 +133,13 @@ export default function MoneyPage() {
     amount: '',
     category: 'Bills & subscriptions',
     dueDay: 1,
+  });
+  const [transactionForm, setTransactionForm] = useState({
+    title: '',
+    amount: '',
+    category: 'Groceries',
+    date: todayStr,
+    incomeSlot: 'Income 1',
   });
 
   const [incomeModalOpen, setIncomeModalOpen] = useState(false);
@@ -138,10 +160,24 @@ export default function MoneyPage() {
       ]);
       setData(res);
       setMonthlyData(monthlyRes || res);
-    } catch {
-      // handled by SyncContext
+      setFinanceError('');
+    } catch (error) {
+      setFinanceError(error.response?.data?.message || 'Finance data could not be loaded.');
     }
   }, [monthKey, period, selectedWeek]);
+
+  const loadAllTransactions = async () => {
+    setAllTransactionsLoading(true);
+    setFinanceError('');
+    try {
+      setAllTransactions(await financeApi.getTransactions());
+      setFinanceError('');
+    } catch (error) {
+      setFinanceError(error.response?.data?.message || 'Transactions could not be loaded.');
+    } finally {
+      setAllTransactionsLoading(false);
+    }
+  };
 
   useEffect(() => {
     loadFinance();
@@ -161,56 +197,124 @@ export default function MoneyPage() {
     e.preventDefault();
     const numeric = parseFloat(amount);
     if (!numeric || numeric <= 0) return;
-    await financeApi.createTransaction({
-      title: description.trim() || category,
-      amount: numeric,
-      category,
-      date: txDate,
-      type: 'expense',
-    });
-    setAmount('');
-    setDescription('');
-    loadFinance();
+    try {
+      await financeApi.createTransaction({
+        title: description.trim() || category,
+        amount: numeric,
+        category,
+        date: txDate,
+        type: 'expense',
+      });
+      setAmount('');
+      setDescription('');
+      await loadFinance();
+    } catch (error) {
+      setFinanceError(error.response?.data?.message || 'Expense could not be saved.');
+    }
   };
 
   const handleDeleteTx = async (id) => {
-    await financeApi.deleteTransaction(id);
-    loadFinance();
+    try {
+      await financeApi.deleteTransaction(id);
+      await loadFinance();
+      if (allTransactionsOpen) await loadAllTransactions();
+    } catch (error) {
+      setFinanceError(error.response?.data?.message || 'Transaction could not be deleted.');
+    }
+  };
+
+  const openEditTransaction = (tx) => {
+    setFinanceError('');
+    setEditingTransaction(tx);
+    setTransactionForm({
+      title: tx.title,
+      amount: String(tx.amount),
+      category: tx.category,
+      date: tx.date,
+      incomeSlot: tx.incomeSlot || 'Income 1',
+    });
+    setTransactionModalOpen(true);
+  };
+
+  const handleUpdateTransaction = async (e) => {
+    e.preventDefault();
+    if (!editingTransaction) return;
+    try {
+      await financeApi.updateTransaction(editingTransaction._id, {
+        ...transactionForm,
+        amount: parseFloat(transactionForm.amount),
+      });
+      setTransactionModalOpen(false);
+      setEditingTransaction(null);
+      await loadFinance();
+      if (allTransactionsOpen) await loadAllTransactions();
+    } catch (error) {
+      setFinanceError(error.response?.data?.message || 'Transaction could not be updated.');
+    }
   };
 
   const handleToggleBill = async (id) => {
-    await financeApi.toggleBill(id);
-    loadFinance();
+    try {
+      await financeApi.toggleBill(id);
+      await loadFinance();
+    } catch (error) {
+      setFinanceError(error.response?.data?.message || 'Bill status could not be updated.');
+    }
   };
 
   const handleCreateBill = async (e) => {
     e.preventDefault();
     if (!billForm.title.trim() || !billForm.amount) return;
-    await financeApi.createBill({
-      ...billForm,
-      amount: parseFloat(billForm.amount),
-      dueDay: parseInt(billForm.dueDay, 10),
-      monthKey,
+    try {
+      const payload = {
+        ...billForm,
+        amount: parseFloat(billForm.amount),
+        dueDay: parseInt(billForm.dueDay, 10),
+      };
+      if (editingBillId) {
+        await financeApi.updateBill(editingBillId, payload);
+      } else {
+        await financeApi.createBill({ ...payload, monthKey });
+      }
+      setBillForm({ title: '', amount: '', category: 'Bills & subscriptions', dueDay: 1 });
+      setEditingBillId(null);
+      setBillModalOpen(false);
+      await loadFinance();
+    } catch (error) {
+      setFinanceError(error.response?.data?.message || 'Bill could not be saved.');
+    }
+  };
+
+  const openEditBill = (bill) => {
+    setFinanceError('');
+    setEditingBillId(bill._id);
+    setBillForm({
+      title: bill.title,
+      amount: String(bill.amount),
+      category: bill.category,
+      dueDay: bill.dueDay,
     });
-    setBillForm({ title: '', amount: '', category: 'Bills & subscriptions', dueDay: 1 });
-    setBillModalOpen(false);
-    loadFinance();
+    setBillModalOpen(true);
   };
 
   const handleCreateIncome = async (e) => {
     e.preventDefault();
     if (!incomeForm.amount) return;
-    await financeApi.createTransaction({
-      title: incomeForm.title.trim() || incomeForm.incomeSlot,
-      amount: parseFloat(incomeForm.amount),
-      category: 'Income',
-      date: incomeForm.date,
-      type: 'income',
-      incomeSlot: incomeForm.incomeSlot,
-    });
-    setIncomeForm({ title: '', amount: '', incomeSlot: 'Income 1', date: todayStr });
-    setIncomeModalOpen(false);
-    loadFinance();
+    try {
+      await financeApi.createTransaction({
+        title: incomeForm.title.trim() || incomeForm.incomeSlot,
+        amount: parseFloat(incomeForm.amount),
+        category: 'Income',
+        date: incomeForm.date,
+        type: 'income',
+        incomeSlot: incomeForm.incomeSlot,
+      });
+      setIncomeForm({ title: '', amount: '', incomeSlot: 'Income 1', date: todayStr });
+      setIncomeModalOpen(false);
+      await loadFinance();
+    } catch (error) {
+      setFinanceError(error.response?.data?.message || 'Income could not be saved.');
+    }
   };
 
   const openBudgetSettings = () => {
@@ -389,6 +493,27 @@ export default function MoneyPage() {
   }, [categoryBreakdown, summary.remainingBalance]);
 
   const maxWeeklySpend = Math.max(...weeklyBreakdown.map((w) => w.amount), 1);
+  const pieSegments = useMemo(() => {
+    const items = categoryBreakdown.filter((item) => item.amount > 0);
+    const total = items.reduce((sum, item) => sum + item.amount, 0);
+    if (!total) return [];
+    let position = 0;
+    return items.map((item) => {
+      const start = position;
+      position += (item.amount / total) * 100;
+      return {
+        ...item,
+        color: CATEGORY_COLORS[item.category] || '#18181B',
+        start,
+        end: position,
+      };
+    });
+  }, [categoryBreakdown]);
+  const pieChartBackground = pieSegments.length
+    ? `conic-gradient(${pieSegments
+        .map((item) => `${item.color} ${item.start}% ${item.end}%`)
+        .join(', ')})`
+    : 'conic-gradient(#E8E4DC 0% 100%)';
   const monthlySpendingByCategory = new Map(
     monthlyData.categoryBreakdown.map((item) => [item.category, item.amount])
   );
@@ -484,6 +609,11 @@ export default function MoneyPage() {
           </p>
         )}
       </div>
+      {financeError && (
+        <p role="alert" className="rounded-xl bg-red-50 px-3 py-2 text-xs text-red-700 dark:bg-red-950/30 dark:text-red-300">
+          {financeError}
+        </p>
+      )}
 
       {/* Hero Balance & Cash-Flow Card */}
       <Card padding="p-6">
@@ -646,9 +776,21 @@ export default function MoneyPage() {
 
           {/* Recent Transactions */}
           <div className="border-t border-[#E5E0D8] pt-3 dark:border-[#2A2A2A]">
-            <p className="mb-2 text-xs font-semibold uppercase tracking-wider text-[#71717A] dark:text-[#A1A1AA]">
-              Recent transactions
-            </p>
+            <div className="mb-2 flex items-center justify-between gap-2">
+              <p className="text-xs font-semibold uppercase tracking-wider text-[#71717A] dark:text-[#A1A1AA]">
+                Recent transactions
+              </p>
+              <button
+                type="button"
+                onClick={() => {
+                  setAllTransactionsOpen(true);
+                  loadAllTransactions();
+                }}
+                className="text-xs font-semibold text-[#52525B] underline-offset-2 hover:underline dark:text-[#A1A1AA]"
+              >
+                View all
+              </button>
+            </div>
             <div className="max-h-52 space-y-2 overflow-y-auto pr-1">
               {transactions
                 .filter((t) => t.type === 'expense')
@@ -672,8 +814,17 @@ export default function MoneyPage() {
                       </span>
                       <button
                         type="button"
+                        onClick={() => openEditTransaction(tx)}
+                        aria-label={`Edit ${tx.title}`}
+                        className="text-[#A1A1AA] transition hover:text-[#18181B] dark:hover:text-white"
+                      >
+                        <Pencil size={13} />
+                      </button>
+                      <button
+                        type="button"
                         onClick={() => handleDeleteTx(tx._id)}
-                        className="opacity-0 transition group-hover:opacity-100 text-[#A1A1AA] hover:text-red-500"
+                        aria-label={`Delete ${tx.title}`}
+                        className="text-[#A1A1AA] transition hover:text-red-500"
                       >
                         <Trash2 size={13} />
                       </button>
@@ -696,7 +847,11 @@ export default function MoneyPage() {
               </span>
               <button
                 type="button"
-                onClick={() => setBillModalOpen(true)}
+                onClick={() => {
+                  setEditingBillId(null);
+                  setBillForm({ title: '', amount: '', category: 'Bills & subscriptions', dueDay: 1 });
+                  setBillModalOpen(true);
+                }}
                 aria-label="Add monthly bill"
                 className="flex h-7 w-7 items-center justify-center rounded-full bg-[#18181B] text-white transition hover:opacity-90 dark:bg-[#F5F2EB] dark:text-[#18181B]"
               >
@@ -741,6 +896,14 @@ export default function MoneyPage() {
                 <span className="tabular-nums shrink-0 text-sm font-semibold text-[#18181B] dark:text-[#F5F2EB]">
                   {formatCurrency(bill.amount)}
                 </span>
+                <button
+                  type="button"
+                  onClick={() => openEditBill(bill)}
+                  aria-label={`Edit ${bill.title}`}
+                  className="shrink-0 text-[#A1A1AA] transition hover:text-[#18181B] dark:hover:text-white"
+                >
+                  <Pencil size={13} />
+                </button>
               </div>
             ))}
           </div>
@@ -761,6 +924,45 @@ export default function MoneyPage() {
                 <Settings2 size={12} />
                 Budgets
               </button>
+            </div>
+            <div className="mb-4 flex items-center gap-4">
+              <div
+                role="img"
+                aria-label={
+                  pieSegments.length
+                    ? `Spending pie chart: ${pieSegments
+                        .map((item) => `${item.category} ${item.percentage}%`)
+                        .join(', ')}`
+                    : 'No spending recorded for this period'
+                }
+                className="h-24 w-24 shrink-0 rounded-full"
+                style={{ background: pieChartBackground }}
+              />
+              <div className="max-h-24 min-w-0 flex-1 space-y-1 overflow-y-auto">
+                {pieSegments.length ? (
+                  pieSegments.map((item) => (
+                    <div
+                      key={item.category}
+                      className="flex items-center justify-between gap-2 text-[11px]"
+                    >
+                      <span className="flex min-w-0 items-center gap-1.5 text-[#52525B] dark:text-[#A1A1AA]">
+                        <span
+                          className="h-2 w-2 shrink-0 rounded-full"
+                          style={{ backgroundColor: item.color }}
+                        />
+                        <span className="truncate">{item.category}</span>
+                      </span>
+                      <span className="tabular-nums shrink-0 font-semibold text-[#18181B] dark:text-[#F5F2EB]">
+                        {item.percentage}%
+                      </span>
+                    </div>
+                  ))
+                ) : (
+                  <p className="text-xs text-[#71717A] dark:text-[#A1A1AA]">
+                    No spending recorded yet.
+                  </p>
+                )}
+              </div>
             </div>
             <div className="space-y-3">
               {categoryBreakdown.slice(0, 5).map((item) => {
@@ -876,13 +1078,183 @@ export default function MoneyPage() {
         </Card>
       </div>
 
+      <Modal
+        open={allTransactionsOpen}
+        onClose={() => setAllTransactionsOpen(false)}
+        title="All transactions"
+        subtitle="Your complete transaction history, newest first."
+        maxWidth="max-w-3xl"
+      >
+        {financeError && (
+          <p role="alert" className="mb-3 text-xs text-red-600 dark:text-red-400">
+            {financeError}
+          </p>
+        )}
+        <div className="max-h-[65vh] divide-y divide-[#E5E0D8] overflow-y-auto dark:divide-[#2A2A2A]">
+          {allTransactionsLoading ? (
+            <p className="py-8 text-center text-sm text-[#71717A] dark:text-[#A1A1AA]">
+              Loading transactions…
+            </p>
+          ) : allTransactions.length ? (
+            allTransactions.map((tx) => (
+              <div
+                key={tx._id}
+                className="flex items-center justify-between gap-3 py-3 first:pt-1"
+              >
+                <div className="min-w-0">
+                  <p className="truncate text-sm font-medium text-[#18181B] dark:text-[#F5F2EB]">
+                    {tx.title}
+                  </p>
+                  <p className="text-[11px] text-[#71717A] dark:text-[#A1A1AA]">
+                    {tx.date} · {tx.type === 'income' ? tx.incomeSlot || 'Income' : tx.category}
+                  </p>
+                </div>
+                <div className="flex shrink-0 items-center gap-2">
+                  <span
+                    className={`tabular-nums text-sm font-semibold ${
+                      tx.type === 'income'
+                        ? 'text-green-600 dark:text-green-400'
+                        : 'text-[#18181B] dark:text-[#F5F2EB]'
+                    }`}
+                  >
+                    {tx.type === 'income' ? '+' : '−'}
+                    {formatCurrency(tx.amount)}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => openEditTransaction(tx)}
+                    aria-label={`Edit ${tx.title}`}
+                    className="text-[#A1A1AA] transition hover:text-[#18181B] dark:hover:text-white"
+                  >
+                    <Pencil size={14} />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleDeleteTx(tx._id)}
+                    aria-label={`Delete ${tx.title}`}
+                    className="text-[#A1A1AA] transition hover:text-red-500"
+                  >
+                    <Trash2 size={14} />
+                  </button>
+                </div>
+              </div>
+            ))
+          ) : (
+            <p className="py-8 text-center text-sm text-[#71717A] dark:text-[#A1A1AA]">
+              No transactions logged yet.
+            </p>
+          )}
+        </div>
+      </Modal>
+
+      <Modal
+        open={transactionModalOpen}
+        onClose={() => setTransactionModalOpen(false)}
+        title="Edit transaction"
+      >
+        <form onSubmit={handleUpdateTransaction} className="space-y-3">
+          {financeError && (
+            <p role="alert" className="text-xs text-red-600 dark:text-red-400">
+              {financeError}
+            </p>
+          )}
+          <div>
+            <label className="mb-1 block text-xs font-medium text-[#71717A]">Description</label>
+            <input
+              type="text"
+              value={transactionForm.title}
+              onChange={(e) => setTransactionForm({ ...transactionForm, title: e.target.value })}
+              className="w-full rounded-xl border border-[#E8E4DC] bg-[#FAF8F4] px-3 py-2 text-sm text-[#18181B] focus:border-[#18181B] focus:outline-none dark:border-[#2E2E2E] dark:bg-[#262626] dark:text-[#F5F2EB]"
+              required
+            />
+          </div>
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="mb-1 block text-xs font-medium text-[#71717A]">Amount (₹)</label>
+              <input
+                type="number"
+                min="0.01"
+                step="0.01"
+                value={transactionForm.amount}
+                onChange={(e) =>
+                  setTransactionForm({ ...transactionForm, amount: e.target.value })
+                }
+                className="w-full rounded-xl border border-[#E8E4DC] bg-[#FAF8F4] px-3 py-2 text-sm text-[#18181B] focus:border-[#18181B] focus:outline-none dark:border-[#2E2E2E] dark:bg-[#262626] dark:text-[#F5F2EB]"
+                required
+              />
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-medium text-[#71717A]">Date</label>
+              <input
+                type="date"
+                value={transactionForm.date}
+                onChange={(e) => setTransactionForm({ ...transactionForm, date: e.target.value })}
+                className="w-full rounded-xl border border-[#E8E4DC] bg-[#FAF8F4] px-3 py-2 text-sm text-[#18181B] focus:border-[#18181B] focus:outline-none dark:border-[#2E2E2E] dark:bg-[#262626] dark:text-[#F5F2EB]"
+                required
+              />
+            </div>
+          </div>
+          {editingTransaction?.type === 'income' ? (
+            <div>
+              <label className="mb-1 block text-xs font-medium text-[#71717A]">Income slot</label>
+              <select
+                value={transactionForm.incomeSlot}
+                onChange={(e) =>
+                  setTransactionForm({ ...transactionForm, incomeSlot: e.target.value })
+                }
+                className="w-full rounded-xl border border-[#E8E4DC] bg-[#FAF8F4] px-3 py-2 text-sm text-[#18181B] dark:border-[#2E2E2E] dark:bg-[#262626] dark:text-[#F5F2EB]"
+              >
+                <option value="Income 1">Income 1</option>
+                <option value="Income 2">Income 2</option>
+              </select>
+            </div>
+          ) : (
+            <div>
+              <label className="mb-1 block text-xs font-medium text-[#71717A]">Category</label>
+              <select
+                value={transactionForm.category}
+                onChange={(e) =>
+                  setTransactionForm({ ...transactionForm, category: e.target.value })
+                }
+                className="w-full rounded-xl border border-[#E8E4DC] bg-[#FAF8F4] px-3 py-2 text-sm text-[#18181B] dark:border-[#2E2E2E] dark:bg-[#262626] dark:text-[#F5F2EB]"
+              >
+                {EXPENSE_CATEGORIES.map((item) => (
+                  <option key={item} value={item}>
+                    {item}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
+          <div className="flex justify-end gap-2 pt-2">
+            <PillButton
+              onClick={() => setTransactionModalOpen(false)}
+              className="px-4 py-1.5 text-xs"
+            >
+              Cancel
+            </PillButton>
+            <PillButton type="submit" variant="solid" className="px-4 py-1.5 text-xs">
+              Save changes
+            </PillButton>
+          </div>
+        </form>
+      </Modal>
+
       {/* Add Bill Modal */}
       <Modal
         open={billModalOpen}
-        onClose={() => setBillModalOpen(false)}
-        title="Add recurring bill"
+        onClose={() => {
+          setBillModalOpen(false);
+          setEditingBillId(null);
+        }}
+        title={editingBillId ? 'Edit monthly bill' : 'Add recurring bill'}
       >
         <form onSubmit={handleCreateBill} className="space-y-3">
+          {financeError && (
+            <p role="alert" className="text-xs text-red-600 dark:text-red-400">
+              {financeError}
+            </p>
+          )}
           <div>
             <label className="mb-1 block text-xs font-medium text-[#71717A]">Bill title</label>
             <input
@@ -899,6 +1271,7 @@ export default function MoneyPage() {
               <label className="mb-1 block text-xs font-medium text-[#71717A]">Amount (₹)</label>
               <input
                 type="number"
+                min="0.01"
                 step="0.01"
                 placeholder="85.00"
                 value={billForm.amount}
@@ -935,11 +1308,17 @@ export default function MoneyPage() {
             </select>
           </div>
           <div className="flex justify-end gap-2 pt-2">
-            <PillButton onClick={() => setBillModalOpen(false)} className="px-4 py-1.5 text-xs">
+            <PillButton
+              onClick={() => {
+                setBillModalOpen(false);
+                setEditingBillId(null);
+              }}
+              className="px-4 py-1.5 text-xs"
+            >
               Cancel
             </PillButton>
             <PillButton type="submit" variant="solid" className="px-4 py-1.5 text-xs">
-              Add bill
+              {editingBillId ? 'Save changes' : 'Add bill'}
             </PillButton>
           </div>
         </form>
@@ -994,6 +1373,11 @@ export default function MoneyPage() {
         title="Log income"
       >
         <form onSubmit={handleCreateIncome} className="space-y-3">
+          {financeError && (
+            <p role="alert" className="text-xs text-red-600 dark:text-red-400">
+              {financeError}
+            </p>
+          )}
           <div>
             <label className="mb-1 block text-xs font-medium text-[#71717A]">Source</label>
             <input

@@ -122,11 +122,15 @@ export const calendarApi = {
 
 export const financeApi = {
   getSummary: (params) => apiClient.get('/finance', { params }).then((r) => r.data),
+  getTransactions: () => apiClient.get('/finance/transactions').then((r) => r.data),
   createTransaction: (payload) =>
     apiClient.post('/finance/transactions', payload).then((r) => r.data),
+  updateTransaction: (id, payload) =>
+    apiClient.put(`/finance/transactions/${id}`, payload).then((r) => r.data),
   deleteTransaction: (id) =>
     apiClient.delete(`/finance/transactions/${id}`).then((r) => r.data),
   createBill: (payload) => apiClient.post('/finance/bills', payload).then((r) => r.data),
+  updateBill: (id, payload) => apiClient.put(`/finance/bills/${id}`, payload).then((r) => r.data),
   toggleBill: (id) => apiClient.patch(`/finance/bills/${id}/toggle`).then((r) => r.data),
 };
 
